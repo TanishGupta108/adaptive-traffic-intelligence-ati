@@ -141,7 +141,7 @@ Or with [uv](https://docs.astral.sh/uv/), which uses the exact versions in `uv.l
 
 | Command | What it does |
 |---|---|
-| `python app.py` | Starts the server and dashboard on http://localhost:7860 (`PORT` and `HOST` override). `uv run server` does the same. |
+| `python app.py` | Starts the server on http://localhost:7860: the front page at `/`, the dashboard at `/play` (`PORT` and `HOST` override). `uv run server` does the same. |
 | `python inference.py` | Plays every task once and prints `[START]`/`[STEP]`/`[END]` lines with scores. Add `--task rush_hour --seed 0` to narrow it. |
 | `python benchmark.py` | Regenerates the baseline table. |
 
@@ -191,7 +191,7 @@ with ATIEnv(base_url="http://localhost:7860").sync() as env:
 
 ## The dashboard
 
-Open the server's root URL. The dashboard lets you:
+The server's root URL (`/`) is a front page that tours the project with screenshots and the measured scores. The dashboard itself is at `/play`, where you can:
 - pick a scenario and seed;
 - drive the lights yourself (buttons, or <kbd>N</kbd> / <kbd>E</kbd>);
 - let a built-in policy play (<kbd>Space</kbd> to play or pause), at three speeds.
@@ -218,7 +218,8 @@ Routes for the dashboard:
 
 | Method | Path | Notes |
 |---|---|---|
-| `GET` | `/` | The dashboard |
+| `GET` | `/` | The front page |
+| `GET` | `/play` | The dashboard |
 | `GET` | `/api/tasks` | Scenarios, policies and grading anchors |
 | `POST` | `/api/policy` | `{"policy": "adaptive", "observation": {...}}` returns `{"phase": 1}` |
 | `POST` | `/api/grade` | `{"task": "rush_hour", "total_reward": -800, "steps": 60}` returns `{"score": 0.90}` |
@@ -265,7 +266,7 @@ adaptive-traffic-intelligence-ati/
 │   └── environment.py    # OpenEnv Environment wrapper
 ├── server/
 │   ├── app.py            # OpenEnv server + dashboard routes
-│   └── static/           # Dashboard: index.html, styles.css, app.js
+│   └── static/           # Dashboard (index.html, styles.css, app.js) and site/ (the front page and its screenshots)
 ├── tasks/                # Task entry points and graders (see openenv.yaml)
 ├── tests/                # pytest suite
 ├── app.py                # Entry point for `python app.py` and `uvicorn app:app`

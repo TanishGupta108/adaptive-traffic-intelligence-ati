@@ -5,7 +5,8 @@ OpenEnv routes (from openenv's create_app):
     WS   /ws                                one persistent environment per connection
     GET  /health, /metadata, /schema; POST /mcp
 Extra routes for the dashboard:
-    GET  /                 the dashboard (server/static)
+    GET  /                 the front page (server/static/site)
+    GET  /play             the dashboard (server/static)
     GET  /api/tasks        scenarios, policies and grading anchors
     POST /api/policy       ask a built-in policy for an action
     POST /api/grade        score an episode
@@ -86,6 +87,11 @@ def api_grade(request: GradeRequest):
 
 
 @app.get("/", include_in_schema=False)
+def front_page():
+    return FileResponse(STATIC_DIR / "site" / "index.html")
+
+
+@app.get("/play", include_in_schema=False)
 def dashboard():
     return FileResponse(STATIC_DIR / "index.html")
 

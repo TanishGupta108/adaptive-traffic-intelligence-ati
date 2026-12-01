@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adaptive Traffic Intelligence: a traffic-signal environment for OpenEnv agents</title>
+  <meta name="description" content="An OpenEnv environment where your agent runs the lights at a busy four-way junction, scored against a fixed timer and an adaptive reference.">
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/site/site.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script src="/static/site/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="masthead" id="masthead">
+    <div class="banner">
+      <div class="container banner__inner">
+        <p>A traffic-signal environment for <a href="https://github.com/meta-pytorch/OpenEnv">OpenEnv</a> agents.</p>
+        <p><a href="https://github.com/TanishGupta108/adaptive-traffic-intelligence-ati">Source on GitHub</a></p>
+      </div>
+    </div>
+    <nav class="bar" aria-label="Main">
+      <div class="container bar__inner">
+        <a class="wordmark" href="/" aria-label="Adaptive Traffic Intelligence, home">ATI</a>
+        <ul class="bar__links">
+          <li><a href="#tour">Tour</a></li>
+          <li><a href="#results">Results</a></li>
+          <li><a href="#connect">Connect</a></li>
+        </ul>
+        <a class="btn btn--line bar__action" href="/play">Live demo</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- Hero: Corridor, ending on the live junction -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero__inner">
+        <h1 id="hero-title">Run the lights.<br> Beat the timer.</h1>
+        <p class="lead">Your agent controls a busy four-way junction, scored live.</p>
+        <div class="actions">
+          <a class="btn btn--primary" href="/play">Open the live demo</a>
+          <a class="btn btn--line" href="https://github.com/TanishGupta108/adaptive-traffic-intelligence-ati">Read the code</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- The junction, captured: its top edge rises into the first screen -->
+    <section class="tour" id="tour" aria-label="The dashboard, mid rush hour">
+      <div class="container">
+        <figure class="shot">
+          <div class="frame frame--dashboard" data-slot="dashboard" data-kind="product">
+            <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/phone.png" width="390" height="844">
+              <img src="/static/site/images/dashboard.png" width="1312" height="952" alt="The ATI dashboard at step 30 of a rush-hour episode: scenario and policy controls, the intersection plan with queued cars, and the lane board.">
+            </picture>
+          </div>
+          <figcaption>Rush hour, step 30. The adaptive policy holds east-west green while the north queue reaches six cars.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Switcher on the paper band: before and after -->
+    <section class="band band--paper compare" aria-labelledby="compare-title">
+      <div class="container">
+        <div class="head head--split">
+          <h2 id="compare-title">Same rush hour, two controllers.</h2>
+          <p class="lead">Seed 14, sixty steps. Only the controller changes.</p>
+        </div>
+        <div class="switch" data-switch>
+          <div class="seg" role="tablist" aria-label="Controller">
+            <button type="button" role="tab" id="tab-fixed" aria-controls="panel-fixed" aria-selected="true">Fixed timer</button>
+            <button type="button" role="tab" id="tab-adaptive" aria-controls="panel-adaptive" aria-selected="false" tabindex="-1">Adaptive</button>
+          </div>
+          <div class="switch__panel" role="tabpanel" id="panel-fixed" aria-labelledby="tab-fixed">
+            <dl class="plates">
+              <div class="plate plate--lead"><dt>Score</dt><dd>0.674</dd></div>
+              <div class="plate"><dt>Total reward</dt><dd>-1401</dd></div>
+              <div class="plate"><dt>Emergency wait</dt><dd>8 steps</dd></div>
+            </dl>
+            <figure class="shot">
+              <div class="frame frame--result" data-slot="result-fixed" data-kind="product">
+                <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/m-result-fixed_timer.png" width="358" height="897">
+              <img src="/static/site/images/result-fixed_timer.png" width="1312" height="768" loading="lazy" alt="Episode result under the fixed timer: score 0.674, and a chart of cars waiting per step with emergency-wait markers.">
+            </picture>
+              </div>
+              <figcaption>The timer gives each direction eight steps, however long the other queue grows.</figcaption>
+            </figure>
+          </div>
+          <div class="switch__panel" role="tabpanel" id="panel-adaptive" aria-labelledby="tab-adaptive">
+            <dl class="plates">
+              <div class="plate plate--lead"><dt>Score</dt><dd>0.893</dd></div>
+              <div class="plate"><dt>Total reward</dt><dd>-842</dd></div>
+              <div class="plate"><dt>Emergency wait</dt><dd>1 step</dd></div>
+            </dl>
+            <figure class="shot">
+              <div class="frame frame--result" data-slot="result-adaptive" data-kind="product">
+                <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/m-result-adaptive.png" width="358" height="898">
+              <img src="/static/site/images/result-adaptive.png" width="1312" height="767" loading="lazy" alt="Episode result under the adaptive policy: score 0.893, and a lower chart of cars waiting per step.">
+            </picture>
+              </div>
+              <figcaption>Green goes to the emergency first, then to the longer queue.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pinned: the three scenarios -->
+    <section class="section" aria-labelledby="scenarios-title">
+      <div class="container">
+        <div class="head">
+          <h2 id="scenarios-title">Three tasks, rising difficulty.</h2>
+        </div>
+        <div class="pinned">
+          <div class="pinned__visual">
+            <figure class="pinned__shot is-active" data-for="steady_flow">
+              <div class="frame frame--scenario" data-slot="scenario-steady" data-kind="product">
+                <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/m-scenario-steady_flow.png" width="358" height="417">
+              <img src="/static/site/images/scenario-steady_flow.png" width="952" height="635" loading="lazy" alt="Steady flow at step 18: four cars wait on the east approach and every other approach is empty.">
+            </picture>
+              </div>
+            </figure>
+            <figure class="pinned__shot" data-for="emergency_response">
+              <div class="frame frame--scenario" data-slot="scenario-emergency" data-kind="product">
+                <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/m-scenario-emergency_response.png" width="358" height="417">
+              <img src="/static/site/images/scenario-emergency_response.png" width="952" height="635" loading="lazy" alt="Emergency response at step 27: an emergency vehicle waits on the west approach, where 24 cars are queued, while north-south has green.">
+            </picture>
+              </div>
+            </figure>
+            <figure class="pinned__shot" data-for="rush_hour">
+              <div class="frame frame--scenario" data-slot="scenario-rush" data-kind="product">
+                <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/m-scenario-rush_hour.png" width="358" height="417">
+              <img src="/static/site/images/scenario-rush_hour.png" width="952" height="635" loading="lazy" alt="Rush hour at step 33 under the fixed timer: 24 cars queued north-south during an all-red switch.">
+            </picture>
+              </div>
+            </figure>
+          </div>
+          <ol class="pinned__panels">
+            <li class="panel" data-show="steady_flow">
+              <div class="panel__sign"><h3>Steady flow</h3><p class="level">Easy</p></div>
+              <p>Constant traffic, a little heavier north-south. No emergencies: just keep the queues short.</p>
+            </li>
+            <li class="panel" data-show="emergency_response">
+              <div class="panel__sign"><h3>Emergency response</h3><p class="level">Medium</p></div>
+              <p>Every step an emergency vehicle waits costs 20 points. Here one waits on the west approach, where 24 cars are queued.</p>
+            </li>
+            <li class="panel" data-show="rush_hour">
+              <div class="panel__sign"><h3>Rush hour</h3><p class="level">Hard</p></div>
+              <p>A north-south rush, then east-west. At step 33 a fixed timer switches with 24 cars still queued north-south.</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Table on the ink band: measured scores -->
+    <section class="band band--ink" id="results" aria-labelledby="results-title">
+      <div class="container">
+        <div class="head head--split">
+          <h2 id="results-title">Scores across 100 episodes.</h2>
+          <p class="lead">Seeds 1000 to 1099. Random scores under 0.2, the adaptive reference near 0.9.</p>
+        </div>
+        <div class="board-wrap">
+          <table class="board">
+            <thead>
+              <tr><th scope="col">Task</th><th scope="col" class="num">Random</th><th scope="col" class="num">Fixed timer</th><th scope="col" class="num">Adaptive</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Steady flow</th><td class="num">0.170</td><td class="num">0.808</td><td class="num">0.896</td></tr>
+              <tr><th scope="row">Emergency response</th><td class="num">0.163</td><td class="num">0.800</td><td class="num">0.888</td></tr>
+              <tr><th scope="row">Rush hour</th><td class="num">0.132</td><td class="num">0.740</td><td class="num">0.893</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">Reproduce it with <code>python benchmark.py</code>.</p>
+      </div>
+    </section>
+
+    <!-- Rows: connect an agent -->
+    <section class="section" id="connect" aria-labelledby="connect-title">
+      <div class="container connect">
+        <div class="head connect__head">
+          <h2 id="connect-title">One socket, one junction.</h2>
+        </div>
+        <dl class="rows">
+          <div class="row"><dt>Python 3.11</dt><dd><code>pip install -r requirements.txt</code>, then <code>python app.py</code>.</dd></div>
+          <div class="row"><dt>One socket each</dt><dd>Every connection to <code>/ws</code> gets its own environment.</dd></div>
+          <div class="row"><dt>Two actions</dt><dd><code>phase</code> 0 or 1: which direction gets green.</dd></div>
+          <div class="row"><dt>Graded per task</dt><dd>Each episode maps to a score between 0 and 1.</dd></div>
+        </dl>
+        <pre class="code" aria-label="Python client example"><code>from client import ATIEnv
+from ati.models import TrafficAction
+
+with ATIEnv(base_url="http://localhost:7860").sync() as env:
+    result = env.reset(task="rush_hour", seed=0)
+    while not result.done:
+        result = env.step(TrafficAction(phase=my_agent(result.observation)))</code></pre>
+      </div>
+    </section>
+
+    <!-- Band: the close -->
+    <section class="section section--close" aria-labelledby="close-title">
+      <div class="container close">
+        <div class="close__text">
+          <h2 id="close-title">Take the junction at rush hour.</h2>
+          <p class="lead">No install. The demo runs the same environment your agent would.</p>
+          <div class="actions">
+            <a class="btn btn--primary" href="/play">Open the live demo</a>
+          </div>
+        </div>
+        <figure class="close__shot">
+          <div class="frame frame--phone" data-slot="phone" data-kind="product">
+            <img src="/static/site/images/phone.png" width="390" height="844" loading="lazy" alt="The dashboard on a phone, rush hour at step 24.">
+          </div>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p class="footer__statement">Keep the junction moving.</p>
+      <ul class="footer__links">
+        <li><a href="/play">Live demo</a></li>
+        <li><a href="/docs">API docs</a></li>
+        <li><a href="https://github.com/TanishGupta108/adaptive-traffic-intelligence-ati">GitHub</a></li>
+        <li><a href="https://github.com/meta-pytorch/OpenEnv">OpenEnv</a></li>
+      </ul>
+      <p class="footer__legal">Built by Tanish Gupta.</p>
+    </div>
+  </footer>
+
+  <script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
+</body>
+</html>

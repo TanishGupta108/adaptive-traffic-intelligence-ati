@@ -7,6 +7,7 @@ const CAR = 10;
 const PITCH = 13;
 
 const $ = (sel) => document.querySelector(sel);
+const stepCount = (n) => `${n} ${n === 1 ? "step" : "steps"}`;
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const state = {
@@ -213,8 +214,8 @@ async function finish() {
     ["Cars through", s.total_passed],
     ["Cars turned away", s.total_overflow],
     ["Emergencies cleared", `${s.emergencies_cleared} of ${s.emergencies_seen}`],
-    ["Emergency wait", `${s.emergency_wait_total} steps`],
-    ["Longest red", `${s.max_red_time} steps`],
+    ["Emergency wait", stepCount(s.emergency_wait_total)],
+    ["Longest red", stepCount(s.max_red_time)],
   ];
   const dl = $("#result-stats");
   dl.replaceChildren(
@@ -400,6 +401,7 @@ function renderBoard(o) {
     plate.hidden = false;
     $("#emergency-lane").textContent = LANE_NAMES[o.emergency_lane].toLowerCase();
     $("#emergency-wait").textContent = String(o.emergency_wait);
+    $("#emergency-wait-unit").textContent = o.emergency_wait === 1 ? "step waiting" : "steps waiting";
   } else {
     plate.hidden = true;
   }

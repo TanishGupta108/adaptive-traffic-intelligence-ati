@@ -73,10 +73,20 @@ def test_websocket_sessions_are_isolated(client):
         assert (sb["task"], sb["step_count"]) == ("rush_hour", 0)
 
 
+def test_front_page_assets_exist(client):
+    import re
+    html = client.get("/").text
+    for src in re.findall(r'src="(/static/[^"]+)"', html):
+        assert client.get(src).status_code == 200, src
+
+
 def test_dashboard_and_api(client):
-    page = client.get("/")
-    assert page.status_code == 200 and "Adaptive Traffic Intelligence" in page.text
-    for asset in ("styles.css", "app.js", "tokens.css", "base.css"):
+    front = client.get("/")
+    assert front.status_code == 200 and "Run the lights." in front.text
+    dashboard = client.get("/play")
+    assert dashboard.status_code == 200 and 'id="junction"' in dashboard.text
+    for asset in ("styles.css", "app.js", "tokens.css", "base.css",
+                  "site/site.css", "site/site.js", "site/tokens.css", "site/base.css"):
         assert client.get(f"/static/{asset}").status_code == 200
 
     info = client.get("/api/tasks").json()
