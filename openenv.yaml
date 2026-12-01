@@ -1,19 +1,34 @@
+# OpenEnv manifest (spec_version 1) plus this project's task and grader list.
+spec_version: 1
 name: adaptive-traffic-intelligence
-version: "1.0"
+description: Traffic signal control at a 4-lane intersection with emergency vehicle priority.
+type: space
+runtime: fastapi
+app: server.app:app
+port: 7860
+action: TrafficAction
+observation: TrafficObservation
 
 environment:
-  file: traffic_env.py
-  class: TrafficEnv
+  class: ati.environment:TrafficEnvironment
 
 entrypoint: inference.py
 
+# Each task's run_task(policy=None, seed=None) plays one 60-step episode and
+# returns its total reward; the grader maps that reward to a score in (0, 1).
 tasks:
-  - name: baseline_ns
-    entry: tasks.task1:run_task
-  - name: baseline_ew
-    entry: tasks.task2:run_task
-  - name: smart_policy
-    entry: tasks.task3:run_task
+  - name: steady_flow
+    difficulty: easy
+    entry: tasks.steady_flow:run_task
+    grader: tasks.graders:grade_steady_flow
+  - name: emergency_response
+    difficulty: medium
+    entry: tasks.emergency_response:run_task
+    grader: tasks.graders:grade_emergency_response
+  - name: rush_hour
+    difficulty: hard
+    entry: tasks.rush_hour:run_task
+    grader: tasks.graders:grade_rush_hour
 
 grader:
   file: tasks/graders.py

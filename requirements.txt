@@ -1,7 +1,6 @@
-fastapi
-uvicorn
-pydantic
-numpy
-openenv-core
-huggingface_hub
-openai
+# Runtime dependencies (exact versions tested together). For development: pip install -e ".[dev]"
+openenv-core==0.3.0
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+openai==3.61.0

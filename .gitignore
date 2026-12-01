@@ -3,3 +3,8 @@ ati-env/
 *.pyc
 *.pyo
 .env
+*.egg-info/
+build/
+.venv/
+.pytest_cache/
+.hallmark/

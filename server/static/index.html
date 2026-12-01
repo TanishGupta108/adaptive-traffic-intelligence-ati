@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adaptive Traffic Intelligence: signal control dashboard</title>
+  <meta name="description" content="Run the ATI traffic-signal environment live: pick a scenario, control the lights or let a policy drive, and see the score.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a class="wordmark" href="/" aria-label="Adaptive Traffic Intelligence, home">ATI</a>
+      <p class="topbar__name">Adaptive Traffic Intelligence</p>
+      <p class="conn" id="conn" role="status" aria-live="polite">Not connected</p>
+      <a class="topbar__link" href="/docs">API docs</a>
+    </div>
+  </header>
+
+  <noscript>
+    <div class="container notice">
+      <p>This dashboard needs JavaScript. The environment itself is an HTTP and WebSocket API: see <a href="/docs">the API docs</a>.</p>
+    </div>
+  </noscript>
+
+  <main class="container workspace">
+    <!-- Controls -->
+    <section class="panel controls" aria-labelledby="controls-title">
+      <h1 id="controls-title">Run an episode</h1>
+
+      <fieldset class="field">
+        <legend>Scenario</legend>
+        <div class="cells cells--stack" id="task-cells" role="radiogroup" aria-label="Scenario">
+          <button type="button" class="cell" role="radio" aria-checked="true" data-task="steady_flow">Steady flow <span class="cell__meta">easy</span></button>
+          <button type="button" class="cell" role="radio" aria-checked="false" data-task="emergency_response">Emergency response <span class="cell__meta">medium</span></button>
+          <button type="button" class="cell" role="radio" aria-checked="false" data-task="rush_hour">Rush hour <span class="cell__meta">hard</span></button>
+        </div>
+        <p class="help" id="task-desc">Moderate, constant traffic with slightly more north-south demand. No emergencies.</p>
+      </fieldset>
+
+      <div class="field field--row">
+        <label for="seed">Seed</label>
+        <input id="seed" name="seed" type="number" inputmode="numeric" min="0" step="1" value="0" autocomplete="off">
+        <button type="button" class="btn btn--primary" id="new-episode">New episode</button>
+      </div>
+
+      <fieldset class="field">
+        <legend>Drive the lights</legend>
+        <div class="cells" role="radiogroup" aria-label="Control mode">
+          <button type="button" class="cell" role="radio" aria-checked="true" data-mode="manual">Manual</button>
+          <button type="button" class="cell" role="radio" aria-checked="false" data-mode="auto">Policy</button>
+        </div>
+      </fieldset>
+
+      <div class="mode" id="mode-manual">
+        <div class="phase-buttons">
+          <button type="button" class="btn" data-phase="0" disabled>North-south green <kbd>N</kbd></button>
+          <button type="button" class="btn" data-phase="1" disabled>East-west green <kbd>E</kbd></button>
+        </div>
+        <p class="help">Switching costs one all-red step where nothing moves.</p>
+      </div>
+
+      <div class="mode" id="mode-auto" hidden>
+        <fieldset class="field">
+          <legend>Policy</legend>
+          <div class="cells cells--stack" id="policy-cells" role="radiogroup" aria-label="Policy">
+            <button type="button" class="cell" role="radio" aria-checked="false" data-policy="random">Random</button>
+            <button type="button" class="cell" role="radio" aria-checked="false" data-policy="fixed_timer">Fixed timer</button>
+            <button type="button" class="cell" role="radio" aria-checked="true" data-policy="adaptive">Adaptive</button>
+          </div>
+          <p class="help" id="policy-desc">Reference policy: serve emergencies first, then the busier direction, without starving anyone.</p>
+        </fieldset>
+        <div class="field field--row">
+          <label for="speed">Speed</label>
+          <select id="speed" name="speed">
+            <option value="700">Slow</option>
+            <option value="300" selected>Normal</option>
+            <option value="80">Fast</option>
+          </select>
+        </div>
+        <div class="phase-buttons">
+          <button type="button" class="btn" id="play" disabled>Play <kbd>Space</kbd></button>
+          <button type="button" class="btn" id="step-once" disabled>One step</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- The intersection -->
+    <section class="panel stage" aria-labelledby="stage-title">
+      <div class="stage__head">
+        <h2 id="stage-title">Intersection</h2>
+        <p class="stage__step"><span class="figure" id="step-figure">0</span> <span class="muted">of <span id="step-max">60</span> steps</span></p>
+      </div>
+      <div class="stage__body">
+        <svg id="junction" viewBox="0 0 480 480" role="img" aria-labelledby="junction-desc">
+          <desc id="junction-desc">Plan view of the intersection. Queued cars are drawn as squares on each approach.</desc>
+        </svg>
+        <div class="stage__overlay" id="stage-empty">
+          <p>Pick a scenario and start an episode.</p>
+        </div>
+      </div>
+      <p class="sr-status visually-hidden" id="sr-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- The board -->
+    <section class="board" aria-labelledby="board-title">
+      <h2 id="board-title">Approaches</h2>
+      <table class="board__table">
+        <thead>
+          <tr><th scope="col">Lane</th><th scope="col" class="num">Queue</th><th scope="col" class="num">Waiting</th><th scope="col">Light</th></tr>
+        </thead>
+        <tbody id="board-body">
+          <tr data-lane="0"><th scope="row">North</th><td class="num q">0</td><td class="num w">0</td><td class="s">0</td></tr>
+          <tr data-lane="1"><th scope="row">South</th><td class="num q">0</td><td class="num w">0</td><td class="s">0</td></tr>
+          <tr data-lane="2"><th scope="row">East</th><td class="num q">0</td><td class="num w">0</td><td class="s">0</td></tr>
+          <tr data-lane="3"><th scope="row">West</th><td class="num q">0</td><td class="num w">0</td><td class="s">0</td></tr>
+        </tbody>
+      </table>
+      <div class="plate" id="emergency-plate" hidden>
+        <p>Emergency vehicle, <span id="emergency-lane">north</span></p>
+        <p class="figure"><span id="emergency-wait">0</span> <small>steps waiting</small></p>
+      </div>
+
+      <dl class="stats">
+        <div><dt>Last reward</dt><dd class="num" id="stat-last">0</dd></div>
+        <div><dt>Total reward</dt><dd class="num" id="stat-total">0</dd></div>
+        <div><dt>Cars through</dt><dd class="num" id="stat-passed">0</dd></div>
+        <div><dt>Score so far</dt><dd class="num" id="stat-score">0</dd></div>
+      </dl>
+    </section>
+
+    <!-- Result -->
+    <section class="panel result" id="result" aria-labelledby="result-title" hidden>
+      <h2 id="result-title">Episode score</h2>
+      <p class="result__score"><span class="figure" id="result-score">0.000</span> <span class="muted" id="result-verdict"></span></p>
+      <div class="scale" aria-hidden="true">
+        <div class="scale__track"></div>
+        <span class="scale__mark scale__mark--anchor" style="--at: 10%"><span>Random 0.10</span></span>
+        <span class="scale__mark scale__mark--anchor" style="--at: 90%"><span>Adaptive 0.90</span></span>
+        <span class="scale__mark scale__mark--you" id="scale-you" style="--at: 50%"><span>This run</span></span>
+      </div>
+      <dl class="stats stats--result" id="result-stats"></dl>
+      <button type="button" class="btn btn--primary" id="again">Run it again</button>
+    </section>
+
+    <!-- Chart -->
+    <section class="panel chart" aria-labelledby="chart-title">
+      <div class="chart__head">
+        <h2 id="chart-title">Cars waiting per step</h2>
+        <p class="chart__legend"><span class="chart__legend-item"><span class="key key--bar" aria-hidden="true"></span> Cars queued</span> <span class="chart__legend-item"><span class="key key--emergency" aria-hidden="true"></span> Emergency vehicle waiting</span></p>
+      </div>
+      <div class="chart__body">
+        <p class="chart__ylabel" id="chart-ymax" aria-hidden="true"></p>
+        <p class="chart__ylabel" id="chart-ymid" aria-hidden="true"></p>
+        <svg id="chart" viewBox="0 0 640 180" preserveAspectRatio="none" role="img" aria-label="Cars waiting at each step of the episode"></svg>
+        <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+        <p class="chart__empty" id="chart-empty">Steps appear here as the episode runs.</p>
+      </div>
+      <details class="chart__table">
+        <summary>Show as a table</summary>
+        <table>
+          <thead><tr><th scope="col" class="num">Step</th><th scope="col" class="num">Cars queued</th><th scope="col" class="num">Reward</th><th scope="col">Emergency waiting</th></tr></thead>
+          <tbody id="chart-rows"></tbody>
+        </table>
+      </details>
+    </section>
+  </main>
+
+  <div class="toast" id="error" role="alert" hidden>
+    <p id="error-text">Lost the connection to the server.</p>
+    <button type="button" class="btn" id="reconnect">Reconnect</button>
+  </div>
+</body>
+</html>

@@ -1,114 +1,135 @@
+"""Run every task once and print [START] / [STEP] / [END] lines with scores in (0, 1).
+
+The smart policy asks an LLM for each action when API_BASE_URL is set, and
+falls back to the adaptive reference policy when no LLM is configured or a
+call fails or returns something unusable.
+
+Environment variables:
+    API_BASE_URL   OpenAI-compatible endpoint (enables the LLM)
+    API_KEY        key for that endpoint (HF_TOKEN is used if API_KEY is unset)
+    MODEL_NAME     model name (default gpt-4o-mini)
+    LLM_TIMEOUT    seconds per LLM call (default 10)
+"""
+import argparse
 import os
-import math
-import random
-from traffic_env import TrafficEnv
+import re
+import sys
+from typing import Dict, Optional
+
+from ati.grading import grade, score_per_step
+from ati.policies import adaptive
+from ati.scenarios import SCENARIOS, TASK_NAMES
+from ati.sim import EMERGENCY_PENALTY, OVERFLOW_PENALTY, TrafficSim
 
 try:
     from openai import OpenAI
-    OPENAI_AVAILABLE = True
-except ImportError:
-    OPENAI_AVAILABLE = False
+except ImportError:  # the LLM is optional
+    OpenAI = None
 
-def sigmoid(x, scale=10.0):
-    """Always returns strictly (0, 1) — never 0.0 or 1.0."""
-    return 1.0 / (1.0 + math.exp(-x / scale))
+LANE_NAMES = ("north", "south", "east", "west")
 
-def get_llm_client():
-    api_base = os.environ.get("API_BASE_URL", "")
-    api_key  = os.environ.get("API_KEY", "sk-placeholder")
-    if OPENAI_AVAILABLE and api_base:
-        return OpenAI(base_url=api_base, api_key=api_key)
-    return None
+SYSTEM_PROMPT = f"""You control the traffic light at a 4-way intersection.
+Phase 0 gives north and south a green light; phase 1 gives east and west a green light.
+Each step you choose the phase. Keeping the same phase lets up to 2 cars per green lane through.
+Changing phase costs one all-red step in which nothing moves, so avoid switching back and forth.
+Each step costs 1 point per queued car, {EMERGENCY_PENALTY:g} points while an emergency vehicle waits
+(it passes on the first green step for its lane), and {OVERFLOW_PENALTY:g} points per car turned away
+when a lane is full. Reply with a single digit: 0 or 1."""
 
-client = get_llm_client()
 
-def llm_choose_action(env):
-    if client is None:
-        return heuristic_action(env)
+class LLMPolicy:
+    def __init__(self, client, model: str, timeout: float):
+        self.client = client
+        self.model = model
+        self.timeout = timeout
+        self.calls = 0
+        self.fallbacks = 0
 
-    state_desc = (
-        f"Cars per lane [N,S,E,W]: {env.cars}. "
-        f"Current signal: {'NS green' if env.signal == 0 else 'EW green'}. "
-        f"Emergency: {'lane ' + str(env.emergency_lane) if env.emergency_active else 'none'}."
-    )
-    prompt = (
-        "You are a traffic signal controller. "
-        "Action 0 = keep current signal, Action 1 = switch signal.\n"
-        f"State: {state_desc}\n"
-        "Reply with ONLY a single digit: 0 or 1."
-    )
-    try:
-        response = client.chat.completions.create(
-            model=os.environ.get("MODEL_NAME", "gpt-4o-mini"),
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=5,
-            temperature=0.0,
+    @staticmethod
+    def describe(obs: Dict) -> str:
+        lanes = ", ".join(
+            f"{name} {q} cars (waiting {r} steps)"
+            for name, q, r in zip(LANE_NAMES, obs["queues"], obs["red_time"])
         )
-        text = response.choices[0].message.content.strip()
-        return int(text[0]) if text and text[0] in ("0", "1") else heuristic_action(env)
-    except Exception:
-        return heuristic_action(env)
+        green = "north-south" if obs["signal"] == 0 else "east-west"
+        phase = "all-red transition" if obs["phase_time"] == 0 else f"green for {obs['phase_time']} steps"
+        if obs["emergency_lane"] >= 0:
+            emergency = (
+                f"an emergency vehicle is waiting on the {LANE_NAMES[obs['emergency_lane']]} approach "
+                f"(for {obs['emergency_wait']} steps)"
+            )
+        else:
+            emergency = "no emergency vehicle"
+        return (
+            f"Step {obs['step']} of {obs['max_steps']}. Current phase: {green}, {phase}. "
+            f"Queues (max {obs['queue_cap']} per lane): {lanes}. There is {emergency}."
+        )
 
-def heuristic_action(env):
-    if env.emergency_active:
-        desired = 0 if env.emergency_lane in [0, 1] else 1
-        return 0 if desired == env.signal else 1
-    ns = env.cars[0] + env.cars[1]
-    ew = env.cars[2] + env.cars[3]
-    desired = 0 if ns >= ew else 1
-    return 0 if desired == env.signal else 1
-
-def baseline_action(env, policy):
-    if policy == "baseline_ns":
-        return 0 if env.signal == 0 else 1
-    if policy == "baseline_ew":
-        return 1 if env.signal == 0 else 0
-    return heuristic_action(env)
-
-def run_task(task_name, policy="smart", max_steps=50):
-    env = TrafficEnv()
-    env.reset()
-
-    print(f"[START] task={task_name}", flush=True)
-
-    total_reward = 0.0
-    step_num = 0
-
-    for step_num in range(1, max_steps + 1):
-        action = llm_choose_action(env) if policy == "smart" else baseline_action(env, policy)
-
+    def __call__(self, obs: Dict) -> int:
+        self.calls += 1
         try:
-            state, reward, done = env.step(action)
-        except Exception:
-            print(f"[STEP] step={step_num} reward=0.5", flush=True)
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": self.describe(obs)},
+                ],
+                max_tokens=5,
+                temperature=0.0,
+                timeout=self.timeout,
+            )
+            text = response.choices[0].message.content or ""
+            match = re.search(r"[01]", text)
+            if match:
+                return int(match.group())
+            print(f"LLM reply {text!r} has no 0 or 1; using the adaptive policy", file=sys.stderr, flush=True)
+        except Exception as exc:
+            print(f"LLM call failed ({type(exc).__name__}: {exc}); using the adaptive policy", file=sys.stderr, flush=True)
+        self.fallbacks += 1
+        return adaptive(obs)
+
+
+def build_policy() -> tuple:
+    """Return (policy, label): the LLM policy when configured, else the adaptive one."""
+    api_base = os.environ.get("API_BASE_URL", "")
+    if not (api_base and OpenAI is not None):
+        return adaptive, "adaptive"
+    api_key = os.environ.get("API_KEY") or os.environ.get("HF_TOKEN") or "sk-placeholder"
+    client = OpenAI(base_url=api_base, api_key=api_key, max_retries=0)
+    model = os.environ.get("MODEL_NAME", "gpt-4o-mini")
+    timeout = float(os.environ.get("LLM_TIMEOUT", "10"))
+    return LLMPolicy(client, model, timeout), f"llm:{model}"
+
+
+def run_task(task: str, policy, seed: Optional[int] = None) -> float:
+    sim = TrafficSim(task, seed)
+    obs = sim.observation()
+    print(f"[START] task={task}", flush=True)
+    while not sim.done:
+        try:
+            obs = sim.step(policy(obs))
+        except Exception as exc:
+            print(f"Step {sim.step_count + 1} failed: {exc}", file=sys.stderr, flush=True)
             break
+        print(f"[STEP] step={sim.step_count} reward={score_per_step(task, sim.last_reward):.6f}", flush=True)
+    score = round(grade(task, sim.total_reward, max(sim.step_count, 1)), 6)
+    print(f"[END] task={task} score={score} steps={sim.step_count}", flush=True)
+    return score
 
-        total_reward += reward
 
-        # Per-step reward also normalized to (0,1) for safety
-        step_score = sigmoid(reward)
-        print(f"[STEP] step={step_num} reward={step_score:.6f}", flush=True)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Run the ATI tasks with the smart policy.")
+    parser.add_argument("--task", choices=TASK_NAMES, action="append", help="task to run (repeatable; default: all)")
+    parser.add_argument("--seed", type=int, default=None, help="seed for every task (default: random)")
+    args = parser.parse_args(argv)
 
-        if done:
-            break
+    policy, label = build_policy()
+    print(f"policy: {label}", file=sys.stderr, flush=True)
+    for task in args.task or list(SCENARIOS):
+        run_task(task, policy, args.seed)
+    if isinstance(policy, LLMPolicy) and policy.fallbacks:
+        print(f"LLM fallbacks: {policy.fallbacks} of {policy.calls} calls", file=sys.stderr, flush=True)
 
-    avg_reward = total_reward / step_num if step_num > 0 else 0.0
-
-    # Sigmoid guarantees strictly (0, 1)
-    score = sigmoid(avg_reward)
-    score = round(score, 6)
-
-    print(f"[END] task={task_name} score={score} steps={step_num}", flush=True)
-    return total_reward
-
-def main():
-    tasks = [
-        ("baseline_ns",  "baseline_ns"),
-        ("baseline_ew",  "baseline_ew"),
-        ("smart_policy", "smart"),
-    ]
-    for task_name, policy in tasks:
-        run_task(task_name, policy=policy)
 
 if __name__ == "__main__":
     main()

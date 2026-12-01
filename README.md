@@ -3,274 +3,288 @@ title: Adaptive Traffic Intelligence
 emoji: 🚦
 colorFrom: blue
 colorTo: green
-sdk: docker
-app_file: inference.py
+sdk: gradio
+sdk_version: "6.32.0"
+python_version: "3.11"
+app_file: app.py
 pinned: false
 ---
 
 # Adaptive Traffic Intelligence (ATI)
 
-A Reinforcement Learning–based smart traffic signal controller with emergency vehicle priority, lane balancing, and real-time state evaluation — deployed on Hugging Face Spaces.
+An [OpenEnv](https://github.com/meta-pytorch/OpenEnv) environment for traffic-signal control. An agent runs the lights at a four-way intersection: it keeps traffic moving, lets emergency vehicles through, and avoids starving any approach. The project includes three graded tasks, built-in baseline policies, an optional LLM agent, and a live dashboard.
+
+![The ATI dashboard during a rush-hour episode](docs/dashboard.png)
 
 ---
 
-## Table of Contents
+## Contents
 
-- [Environment Overview & Motivation](#environment-overview--motivation)
-- [Observation Space](#observation-space)
-- [Action Space](#action-space)
-- [Task Descriptions](#task-descriptions)
-- [Setup & Usage](#setup--usage)
-- [API Reference](#api-reference)
-- [Baseline Performance](#baseline-performance)
-
----
-
-## Environment Overview & Motivation
-
-Conventional traffic lights operate on fixed timers. They are blind to real-time lane density, unresponsive to emergency vehicles, and incapable of adapting to shifting traffic patterns. The result is unnecessary congestion, wasted fuel, and delayed emergency response times.
-
-**Adaptive Traffic Intelligence (ATI)** reframes signal control as a sequential decision-making problem solvable with Reinforcement Learning. A custom RL environment (`traffic_env.py`) simulates a 4-lane intersection. At each timestep, an agent observes the full intersection state — vehicle counts, wait times, emergency vehicle presence, and the current active signal — and selects which lane to prioritize next.
-
-The environment rewards throughput, fairness, and emergency responsiveness, and penalizes stagnation, unnecessary switching, and lane starvation. This makes ATI a realistic testbed for evaluating RL agents on a practical urban control task.
-
-**Why this matters:**
-- Fixed-timer systems waste green time when lanes are empty
-- Emergency vehicles lose critical minutes stuck behind unresponsive signals
-- RL agents can learn policies that generalize across varying traffic conditions
+- [How the environment works](#how-the-environment-works)
+- [Tasks and grading](#tasks-and-grading)
+- [Baselines](#baselines)
+- [Quick start](#quick-start)
+- [Connecting an agent](#connecting-an-agent)
+- [The dashboard](#the-dashboard)
+- [API reference](#api-reference)
+- [Development](#development)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
 
 ---
 
-## Observation Space
+## How the environment works
 
-The observation is a flat vector of **10 values** representing the full intersection state at a given timestep.
+One intersection with four approaches (north, south, east, west) and two signal phases: **phase 0** gives north–south a green light, **phase 1** gives east–west a green light.
 
-| Index | Field | Type | Range | Description |
-|-------|-------|------|-------|-------------|
-| 0 | `lane_0_cars` | `int` | `[0, ∞)` | Vehicles queued in Lane 0 |
-| 1 | `lane_1_cars` | `int` | `[0, ∞)` | Vehicles queued in Lane 1 |
-| 2 | `lane_2_cars` | `int` | `[0, ∞)` | Vehicles queued in Lane 2 |
-| 3 | `lane_3_cars` | `int` | `[0, ∞)` | Vehicles queued in Lane 3 |
-| 4 | `emergency_lane` | `int` | `{-1, 0, 1, 2, 3}` | Lane with emergency vehicle; `-1` if none |
-| 5 | `current_green_lane` | `int` | `{0, 1, 2, 3}` | Lane currently holding the green signal |
-| 6 | `wait_time_lane_0` | `int` | `[0, ∞)` | Cumulative wait time (steps) for Lane 0 |
-| 7 | `wait_time_lane_1` | `int` | `[0, ∞)` | Cumulative wait time (steps) for Lane 1 |
-| 8 | `wait_time_lane_2` | `int` | `[0, ∞)` | Cumulative wait time (steps) for Lane 2 |
-| 9 | `wait_time_lane_3` | `int` | `[0, ∞)` | Cumulative wait time (steps) for Lane 3 |
+Each step the agent chooses which phase should be green:
 
-**Example observation:**
+1. **Same phase as now:** each green lane lets up to **2 cars** through.
+2. **Other phase:** the step is an **all-red transition**, and nothing moves. Flipping back and forth wastes time.
+3. New cars arrive at random, at each scenario's rates. A lane holds at most **25 cars**; extra arrivals are turned away.
+4. An emergency vehicle may appear in a random lane. It passes on the first green, non-transition step for its lane.
+
+An episode lasts **60 steps**.
+
+### Action
 
 ```json
-[1, 3, 8, 5, 2, 0, 0, 1, 0, 2]
+{"phase": 0}
 ```
 
-Lane 2 has the most congestion (8 cars) and contains an emergency vehicle. Lane 0 currently has green. An optimal agent should immediately switch green to Lane 2.
+`phase` must be `0` or `1`; anything else is rejected (HTTP `422`).
 
----
+### Observation
 
-## Action Space
+| Field | Meaning |
+|---|---|
+| `task` | Scenario being played |
+| `queues` | Cars queued per lane `[N, S, E, W]` |
+| `signal` | Green phase: `0` north–south, `1` east–west |
+| `phase_time` | Steps since this phase turned green (`0` during the all-red step) |
+| `red_time` | Steps each non-empty lane has waited without moving `[N, S, E, W]` |
+| `emergency_lane` | Lane `0`–`3` with a waiting emergency vehicle, or `-1` |
+| `emergency_wait` | Steps the current emergency vehicle has waited |
+| `step`, `max_steps` | Progress through the episode, so the agent can anticipate rush hour |
+| `queue_cap` | Maximum cars per lane |
+| `passed`, `arrived`, `overflow` | Cars through, arriving and turned away on the last step |
+| `switched`, `emergency_cleared` | What happened on the last step |
 
-The action space is **discrete with 4 actions**, one per lane.
+### Reward
 
-| Action | Effect |
-|--------|--------|
-| `0` | Set Lane 0 to green |
-| `1` | Set Lane 1 to green |
-| `2` | Set Lane 2 to green |
-| `3` | Set Lane 3 to green |
+Every step's reward is zero or negative; closer to zero is better.
 
-**Reward function:**
-
-```python
-reward = 0
-reward -= sum(lane_car_counts)      # penalize total congestion each step
-reward += 20   # if emergency lane served
-reward -= 50   # if emergency lane ignored
-reward -= 5    # if switched without cause
-reward -= max(wait_times) * 0.5    # penalize lane starvation
+```text
+reward = -(cars queued)
+         - 20  if an emergency vehicle had to wait this step
+         - 5   per car turned away
 ```
 
----
-
-## Task Descriptions
-
-ATI supports three evaluation tasks of increasing difficulty. Each tests a different aspect of intelligent signal control.
+The total reward of an episode is the negative of the vehicle-steps spent waiting, plus the emergency and overflow penalties.
 
 ---
 
-### Task 1 — Steady-State Throughput `[Easy]`
+## Tasks and grading
 
-**Goal:** Minimize total vehicle wait time across all lanes under stable, moderate traffic.
+| Task | Difficulty | Traffic |
+|---|---|---|
+| `steady_flow` | Easy | Moderate, constant traffic, slightly heavier north–south. No emergencies. |
+| `emergency_response` | Medium | Busier constant traffic, plus emergency vehicles (7% chance per step when none is waiting). |
+| `rush_hour` | Hard | Demand shifts: a north–south rush in steps 15–35, then an east–west rush in steps 36–50, with emergencies throughout. Runs near capacity. |
 
-**Scenario:** All 4 lanes receive cars at a fixed, uniform rate. No emergency vehicles. Traffic density is low to moderate.
+Each task's `run_task(policy=None, seed=None)` in [tasks/](tasks/) plays one episode and returns its total reward. A policy is any function from an observation dict to a phase; the default is the adaptive reference policy. Graders in [tasks/graders.py](tasks/graders.py) map the total reward to a score strictly between 0 and 1.
 
-**Success criterion:** Mean episode reward >= `-30` over 100 episodes.
-
-**What it tests:** Basic load balancing. A round-robin policy performs reasonably here; the task rewards agents that identify and prefer heavier lanes.
-
-**Difficulty:** Easy — solvable with simple heuristics or a shallow policy.
-
----
-
-### Task 2 — Emergency Vehicle Priority `[Medium]`
-
-**Goal:** Respond to emergency vehicles immediately while maintaining general throughput.
-
-**Scenario:** Task 1 conditions, plus random emergency vehicle appearances (~20% probability per step) in random lanes.
-
-**Success criterion:** Emergency response rate >= 90% (agent selects the emergency lane within 1 step of detection) and mean episode reward >= `-50`.
-
-**What it tests:** The agent's ability to override its default policy in response to high-priority interrupts. A purely greedy congestion-minimizing agent will fail if it ignores low-traffic emergency lanes.
-
-**Difficulty:** Medium — requires priority-aware decision logic or a reward-shaped RL policy.
+**How scores are calibrated.** For each task, two anchors are measured over 200 seeded episodes: the random policy's mean reward per step (score **0.1**) and the adaptive reference policy's (score **0.9**). A logistic curve runs through both anchors, so beating the reference still scores higher, up to 0.999999. The anchors live in [ati/grading.py](ati/grading.py), and `python -m ati.grading` recomputes them, exiting non-zero if they are stale. CI runs this check.
 
 ---
 
-### Task 3 — Dynamic Load with Starvation Prevention `[Hard]`
+## Baselines
 
-**Goal:** Manage asymmetric, rapidly shifting traffic loads while ensuring no lane is left waiting indefinitely.
+100 episodes per task (seeds 1000–1099, separate from the calibration seeds). Reproduce with `python benchmark.py`.
 
-**Scenario:** Traffic arrival rates vary per lane and shift every N steps. One lane periodically spikes while another drops near zero. Emergency vehicles can appear at any time.
+| Task | Policy | Mean score | Reward/step | Cars through | Wait per emergency | Longest red |
+|---|---|--:|--:|--:|--:|--:|
+| steady_flow | random | 0.170 | -27.7 | 102 | n/a | 16.5 steps |
+| steady_flow | fixed_timer | 0.808 | -11.0 | 134 | n/a | 9.0 steps |
+| steady_flow | adaptive | 0.896 | -8.0 | 135 | n/a | 8.8 steps |
+| emergency_response | random | 0.163 | -40.4 | 110 | 3.8 steps | 16.5 steps |
+| emergency_response | fixed_timer | 0.800 | -17.0 | 153 | 2.6 steps | 9.0 steps |
+| emergency_response | adaptive | 0.888 | -12.5 | 154 | 0.5 steps | 9.0 steps |
+| rush_hour | random | 0.132 | -44.0 | 107 | 3.7 steps | 16.5 steps |
+| rush_hour | fixed_timer | 0.740 | -20.7 | 159 | 2.4 steps | 9.0 steps |
+| rush_hour | adaptive | 0.893 | -13.5 | 163 | 0.4 steps | 10.8 steps |
 
-**Success criterion:** No lane exceeds a cumulative wait time of 15 steps, emergency response rate >= 85%, and mean episode reward >= `-80`.
+The policies are defined in [ati/policies.py](ati/policies.py):
+- **random** picks a phase at random.
+- **fixed_timer** is a conventional light that gives each phase 8 steps.
+- **adaptive** is the reference. It serves emergencies first; otherwise it switches when the other direction has 6 or more extra cars or a lane has waited 10 steps, and it holds each green for at least 2 steps. These thresholds were tuned by grid search.
 
-**What it tests:** Long-horizon planning, starvation avoidance, and generalization to non-stationary traffic distributions. Fixed rules break down here — this task is designed for trained RL agents.
+Random's mean score sits a little above 0.1 because a mean of per-episode scores isn't the score of the mean reward.
 
-**Difficulty:** Hard — requires a learned policy with temporal awareness.
+**LLM agent:** `python benchmark.py --llm` adds a row for the configured model. These numbers haven't been measured yet, because they depend on the model you point it at.
 
 ---
 
-## Setup & Usage
+## Quick start
 
-### Prerequisites
-
-- Python 3.10+
-- pip
-
-### Installation
+Requires Python 3.11+.
 
 ```bash
 git clone https://github.com/TanishGupta108/adaptive-traffic-intelligence-ati.git
 cd adaptive-traffic-intelligence-ati
-
-python -m venv ati-env
-source ati-env/bin/activate        # Mac/Linux
-# ati-env\Scripts\activate         # Windows
-
-pip install fastapi uvicorn openenv-core
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
-### Run the API Server
+Or with [uv](https://docs.astral.sh/uv/), which uses the exact versions in `uv.lock`: `uv sync`.
 
-```bash
-python app.py
-```
+| Command | What it does |
+|---|---|
+| `python app.py` | Starts the server and dashboard on http://localhost:7860 (`PORT` and `HOST` override). `uv run server` does the same. |
+| `python inference.py` | Plays every task once and prints `[START]`/`[STEP]`/`[END]` lines with scores. Add `--task rush_hour --seed 0` to narrow it. |
+| `python benchmark.py` | Regenerates the baseline table. |
 
-Server starts at `http://127.0.0.1:8000`. Visit `/docs` for the interactive Swagger UI.
+### Using an LLM as the agent
 
-### Run the Inference Engine
+`inference.py` asks an LLM for each action when `API_BASE_URL` is set:
 
-```bash
-python inference.py
-```
+| Variable | Purpose |
+|---|---|
+| `API_BASE_URL` | OpenAI-compatible endpoint; enables the LLM |
+| `API_KEY` | Key for that endpoint (falls back to `HF_TOKEN`) |
+| `MODEL_NAME` | Model name (default `gpt-4o-mini`) |
+| `LLM_TIMEOUT` | Seconds per call (default 10). Calls are never retried. |
 
-Runs the built-in hybrid decision engine through a sample episode and prints step-by-step state, action, and reward.
+The prompt explains the rules and costs and describes the full state, including the step number and how long each lane has waited. If a call fails, times out, or returns no `0` or `1`, that step uses the adaptive policy, and the number of fallbacks is reported at the end.
 
-### Interacting with the Environment
+---
+
+## Connecting an agent
+
+**In-process** (fastest, for training):
 
 ```python
-import requests
+from ati.sim import TrafficSim
 
-# Reset the environment
-state = requests.get("http://127.0.0.1:8000/reset").json()
-print(state)  # {"state": [1, 3, 8, 5, -1, 0, 0, 0, 0, 0]}
+sim = TrafficSim("rush_hour", seed=0)
+obs = sim.observation()
+while not sim.done:
+    obs = sim.step(my_policy(obs))
+print(sim.total_reward)
+```
 
-# Take action 2 (set Lane 2 to green)
-result = requests.get("http://127.0.0.1:8000/step/2").json()
-print(result)  # {"state": [...], "reward": -25, "done": false}
+**Over the network** with the OpenEnv client. Each connection gets its own environment on the server:
+
+```python
+from client import ATIEnv
+from ati.models import TrafficAction
+
+with ATIEnv(base_url="http://localhost:7860").sync() as env:
+    result = env.reset(task="rush_hour", seed=0)
+    while not result.done:
+        result = env.step(TrafficAction(phase=0))
+    print(env.state().total_reward)
 ```
 
 ---
 
-## API Reference
+## The dashboard
 
-### `GET /reset`
+Open the server's root URL. The dashboard lets you:
+- pick a scenario and seed;
+- drive the lights yourself (buttons, or <kbd>N</kbd> / <kbd>E</kbd>);
+- let a built-in policy play (<kbd>Space</kbd> to play or pause), at three speeds.
 
-Resets the environment and returns the initial state.
+You see the intersection with each queue, the lane board, live reward and score, a per-step chart (with a table view), and the final score against the random and adaptive anchors. The scenario, seed, mode and policy are kept in the URL, so a run can be shared.
 
-```json
-{
-  "state": [1, 3, 8, 5, -1, 0, 0, 0, 0, 0]
-}
-```
-
-### `GET /step/{action}`
-
-Advances the environment by one step using the given action (`0`–`3`).
-
-```json
-{
-  "state": [0, 2, 6, 5, 2, 2, 1, 1, 0, 1],
-  "reward": -14,
-  "done": false
-}
-```
-
-`done: true` is returned when the episode termination condition is met.
+The dashboard uses the same WebSocket protocol as any agent, so it gets its own environment and never interferes with another session.
 
 ---
 
-## Baseline Performance
+## API reference
 
-Benchmarks measured over **100 episodes** using the built-in hybrid rule-based inference engine (`inference.py`).
+OpenEnv's standard routes:
 
-| Task | Strategy | Mean Reward | Emergency Response Rate | Max Lane Wait (avg) |
-|------|----------|-------------|------------------------|---------------------|
-| Task 1 — Steady-State | Round-Robin | -38.2 | N/A | 4.1 steps |
-| Task 1 — Steady-State | ATI Hybrid (baseline) | -21.6 | N/A | 2.3 steps |
-| Task 2 — Emergency Priority | Round-Robin | -74.1 | 41% | 5.8 steps |
-| Task 2 — Emergency Priority | ATI Hybrid (baseline) | -43.8 | 94% | 3.7 steps |
-| Task 3 — Dynamic Load | Round-Robin | -112.4 | 38% | 14.2 steps |
-| Task 3 — Dynamic Load | ATI Hybrid (baseline) | -79.3 | 87% | 9.6 steps |
+| Method | Path | Notes |
+|---|---|---|
+| `WS` | `/ws` | **Use this for episodes.** One environment per connection. Messages: `{"type": "reset", "data": {"task": "rush_hour", "seed": 0}}`, `{"type": "step", "data": {"phase": 1}}`, `{"type": "state"}`. |
+| `POST` | `/reset` | Body `{"task": ..., "seed": ...}`. Stateless: each HTTP call uses a fresh environment. |
+| `POST` | `/step` | Body `{"action": {"phase": 0}}`. Stateless, so it is only useful for checking the API. |
+| `GET` | `/state`, `/health`, `/metadata`, `/schema` | Standard OpenEnv endpoints. |
+| `POST` | `/mcp` | OpenEnv's JSON-RPC endpoint. |
 
-> These scores represent the rule-based hybrid engine, not a trained RL agent. A DQN or PPO agent is expected to surpass these baselines, particularly on Task 3.
+Routes for the dashboard:
 
-**To reproduce:**
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/` | The dashboard |
+| `GET` | `/api/tasks` | Scenarios, policies and grading anchors |
+| `POST` | `/api/policy` | `{"policy": "adaptive", "observation": {...}}` returns `{"phase": 1}` |
+| `POST` | `/api/grade` | `{"task": "rush_hour", "total_reward": -800, "steps": 60}` returns `{"score": 0.90}` |
+
+Interactive API docs are at `/docs`.
+
+---
+
+## Development
 
 ```bash
-python inference.py --task 1 --episodes 100
-python inference.py --task 2 --episodes 100
-python inference.py --task 3 --episodes 100
+pip install -e ".[dev]"
+python -m pytest            # simulator, grading, server, WebSocket sessions, inference
+python -m ati.grading       # check the grader anchors are current
+openenv validate .          # OpenEnv packaging check
 ```
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request. It checks the grader anchors, runs the tests, runs inference offline, and runs both OpenEnv validators (on the files and on a live server).
+
+After changing the simulator, a scenario or the adaptive policy, run `python -m ati.grading` and paste its output into `ANCHORS` in [ati/grading.py](ati/grading.py). Then run `python benchmark.py` and update the table above.
 
 ---
 
-## Project Structure
+## Deployment
+
+The server is a plain Python process; there's no container.
+
+- **Hugging Face Spaces:** the front matter at the top of this file configures the Space. Spaces installs `requirements.txt` and runs `python app.py`, which serves the API and dashboard on port 7860. The Gradio SDK is used only as the Python runtime.
+- **Render, Railway, Heroku and similar:** the `Procfile` starts `uvicorn` on the platform's `$PORT`. The Python version comes from `.python-version`.
+- **Any server:** `pip install -r requirements.txt && python app.py`, under a process manager such as systemd. `ATI_MAX_SESSIONS` caps concurrent WebSocket sessions (default 64).
+
+---
+
+## Project structure
 
 ```
 adaptive-traffic-intelligence-ati/
-│
-├── traffic_env.py     # Custom RL environment (state, reward, step logic)
-├── inference.py       # Hybrid rule-based + RL decision engine
-├── app.py             # FastAPI server exposing the environment via REST
-├── openenv.yaml       # Hugging Face Spaces deployment config
-├── Procfile           # Process startup definition
-├── tasks/             # Per-task configs and evaluation scripts
-└── README.md
+├── ati/
+│   ├── sim.py            # The simulator (pure Python): rules, reward, metrics
+│   ├── scenarios.py      # The three tasks' traffic patterns
+│   ├── policies.py       # random, fixed_timer, adaptive (reference)
+│   ├── grading.py        # Score calibration and anchors
+│   ├── models.py         # OpenEnv action, observation and state models
+│   └── environment.py    # OpenEnv Environment wrapper
+├── server/
+│   ├── app.py            # OpenEnv server + dashboard routes
+│   └── static/           # Dashboard: index.html, styles.css, app.js
+├── tasks/                # Task entry points and graders (see openenv.yaml)
+├── tests/                # pytest suite
+├── app.py                # Entry point for `python app.py` and `uvicorn app:app`
+├── client.py             # OpenEnv client (WebSocket)
+├── inference.py          # Runs every task with the LLM or adaptive policy
+├── benchmark.py          # Reproduces the baseline table
+├── openenv.yaml          # OpenEnv manifest, tasks and graders
+├── pyproject.toml, uv.lock, requirements.txt, .python-version, Procfile
+└── docs/dashboard.png
 ```
 
 ---
 
 ## Roadmap
 
-- [ ] Deep Q-Network (DQN) trained agent with saved weights
-- [ ] PPO baseline using Stable-Baselines3
+- [ ] Train a DQN or PPO agent and add it to the baselines
+- [ ] Measure LLM agents and publish the results
 - [ ] Multi-intersection coordination
-- [ ] Real-time visualization dashboard
-- [ ] Integration with live traffic data APIs
-
----
 
 ## Author
 
-**Tanish Gupta** — built for hackathon, designed for real-world impact.
+**Tanish Gupta**
