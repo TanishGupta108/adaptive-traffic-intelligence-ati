@@ -9,19 +9,20 @@ reference still scores higher (up to 1 - EPS).
 Regenerate the anchors after changing the simulator or a scenario:
     python -m ati.grading
 """
+
 import math
 import statistics
 import sys
-from typing import Dict
 
 from ati.policies import adaptive, make_random
 from ati.scenarios import SCENARIOS, TASK_NAMES
 from ati.sim import TrafficSim
 
-ANCHORS: Dict[str, Dict[str, float]] = {
+ANCHORS: dict[str, dict[str, float]] = {
     "steady_flow": {"random": -26.86, "adaptive": -7.93},
     "emergency_response": {"random": -39.5, "adaptive": -12.39},
     "rush_hour": {"random": -42.83, "adaptive": -13.54},
+    "incident": {"random": -41.46, "adaptive": -17.72},
 }
 
 CALIBRATION_SEEDS = range(200)
@@ -62,7 +63,7 @@ def measure(task: str, policy_factory, seeds=CALIBRATION_SEEDS) -> float:
     return statistics.mean(rewards)
 
 
-def calibrate() -> Dict[str, Dict[str, float]]:
+def calibrate() -> dict[str, dict[str, float]]:
     return {
         task: {
             "random": round(measure(task, make_random), 2),

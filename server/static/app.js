@@ -15,6 +15,8 @@ const state = {
   pending: [],
   tasks: {},
   policies: {},
+  anchors: {},
+  scoreCurve: null,
   task: "steady_flow",
   seed: 0,
   mode: "manual",
@@ -185,15 +187,23 @@ async function doStep(phase) {
   }
 }
 
-async function updateLiveScore() {
+// Live score, computed here from the published calibration so the dashboard
+// doesn't call /api/grade every step. The final score still comes from the server.
+function liveScore(task, totalReward, steps) {
+  const a = state.anchors[task];
+  const curve = state.scoreCurve;
+  if (!a || !curve) return null;
+  const z = (totalReward / steps - a.random) / (a.adaptive - a.random);
+  const k = 2 * Math.log(curve.high / curve.low);
+  const s = 1 / (1 + Math.exp(-k * (z - 0.5)));
+  return Math.min(Math.max(s, 1e-6), 1 - 1e-6);
+}
+
+function updateLiveScore() {
   const steps = state.history.length;
   if (!steps) return;
-  try {
-    const { score } = await postJson("/api/grade", { task: state.task, total_reward: state.total, steps });
-    $("#stat-score").textContent = score.toFixed(3);
-  } catch {
-    $("#stat-score").textContent = "0";
-  }
+  const score = liveScore(state.task, state.total, steps);
+  $("#stat-score").textContent = score === null ? "n/a" : score.toFixed(3);
 }
 
 async function finish() {
@@ -259,12 +269,17 @@ async function policyPhase() {
     policy: state.policy,
     seed: state.seed * 1000 + o.step,
     observation: {
+      task: o.task,
       queues: o.queues,
       signal: o.signal,
       phase_time: o.phase_time,
       red_time: o.red_time,
       emergency_lane: o.emergency_lane,
+      emergency_wait: o.emergency_wait,
       step: o.step,
+      max_steps: o.max_steps,
+      queue_cap: o.queue_cap,
+      capacity: o.capacity,
     },
   });
   return phase;
@@ -607,6 +622,8 @@ async function init() {
     const info = await res.json();
     for (const t of info.tasks) state.tasks[t.name] = t;
     for (const p of info.policies) state.policies[p.name] = p.description;
+    state.anchors = info.anchors;
+    state.scoreCurve = info.score_curve;
   } catch (err) {
     $("#stage-empty").dataset.state = "error";
     $("#stage-empty").firstElementChild.textContent = "Could not load the scenarios. Reload the page to try again.";

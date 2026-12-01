@@ -29,6 +29,10 @@ tasks:
     difficulty: hard
     entry: tasks.rush_hour:run_task
     grader: tasks.graders:grade_rush_hour
+  - name: incident
+    difficulty: expert
+    entry: tasks.incident:run_task
+    grader: tasks.graders:grade_incident
 
 grader:
   file: tasks/graders.py

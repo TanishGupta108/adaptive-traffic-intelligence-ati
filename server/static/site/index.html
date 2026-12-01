@@ -6,9 +6,8 @@
   <title>Adaptive Traffic Intelligence: a traffic-signal environment for OpenEnv agents</title>
   <meta name="description" content="An OpenEnv environment where your agent runs the lights at a busy four-way junction, scored against a fixed timer and an adaptive reference.">
   <link rel="icon" href="data:,">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/static/fonts/chivo-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="stylesheet" href="/static/site/site.css">
   <script>document.documentElement.classList.add("js");</script>
   <script src="/static/site/site.js" defer></script>
@@ -50,16 +49,23 @@
     </section>
 
     <!-- The junction, captured: its top edge rises into the first screen -->
-    <section class="tour" id="tour" aria-label="The dashboard, mid rush hour">
+    <section class="tour" id="tour" aria-label="The dashboard, playing rush hour">
       <div class="container">
-        <figure class="shot">
-          <div class="frame frame--dashboard" data-slot="dashboard" data-kind="product">
-            <picture>
-              <source media="(max-width: 40rem)" srcset="/static/site/images/phone.png" width="390" height="844">
-              <img src="/static/site/images/dashboard.png" width="1312" height="952" alt="The ATI dashboard at step 30 of a rush-hour episode: scenario and policy controls, the intersection plan with queued cars, and the lane board.">
-            </picture>
+        <figure class="shot tour__shot" data-loop>
+          <div class="frame frame--episode" data-kind="product">
+            <video class="tour__video" muted loop playsinline preload="none" width="952" height="634"
+                   poster="/static/site/images/episode-poster.png"
+                   aria-label="Recording of the dashboard: 41 steps of rush hour under the adaptive policy, queues rising and clearing as the lights switch.">
+              <source src="/static/site/media/episode.webm" type="video/webm">
+              <source src="/static/site/media/episode.mp4" type="video/mp4">
+            </video>
+            <img class="tour__phone" src="/static/site/images/phone.png" width="390" height="844" loading="lazy"
+                 alt="The dashboard on a phone, rush hour at step 24.">
           </div>
-          <figcaption>Rush hour, step 30. The adaptive policy holds east-west green while the north queue reaches six cars.</figcaption>
+          <figcaption class="tour__caption">
+            <span>Rush hour under the adaptive policy, recorded from the dashboard. An emergency vehicle arrives at step 41.</span>
+            <button class="btn btn--line btn--small" type="button" data-loop-toggle>Pause</button>
+          </figcaption>
         </figure>
       </div>
     </section>
@@ -116,7 +122,7 @@
     <section class="section" aria-labelledby="scenarios-title">
       <div class="container">
         <div class="head">
-          <h2 id="scenarios-title">Three tasks, rising difficulty.</h2>
+          <h2 id="scenarios-title">Four tasks, rising difficulty.</h2>
         </div>
         <div class="pinned">
           <div class="pinned__visual">
@@ -144,6 +150,14 @@
             </picture>
               </div>
             </figure>
+            <figure class="pinned__shot" data-for="incident">
+              <div class="frame frame--scenario" data-slot="scenario-incident" data-kind="product">
+                <picture>
+              <source media="(max-width: 40rem)" srcset="/static/site/images/m-scenario-incident.png" width="358" height="417">
+              <img src="/static/site/images/scenario-incident.png" width="952" height="635" loading="lazy" alt="Incident at step 32 under the fixed timer: east-west has green on an empty road while 26 cars wait north-south.">
+            </picture>
+              </div>
+            </figure>
           </div>
           <ol class="pinned__panels">
             <li class="panel" data-show="steady_flow">
@@ -158,6 +172,10 @@
               <div class="panel__sign"><h3>Rush hour</h3><p class="level">Hard</p></div>
               <p>A north-south rush, then east-west. At step 33 a fixed timer switches with 24 cars still queued north-south.</p>
             </li>
+            <li class="panel" data-show="incident">
+              <div class="panel__sign"><h3>Incident</h3><p class="level">Expert</p></div>
+              <p>A crash halves north-south capacity at its busiest. Here a fixed timer holds east-west green on an empty road while 26 cars wait.</p>
+            </li>
           </ol>
         </div>
       </div>
@@ -168,17 +186,18 @@
       <div class="container">
         <div class="head head--split">
           <h2 id="results-title">Scores across 100 episodes.</h2>
-          <p class="lead">Seeds 1000 to 1099. Random scores under 0.2, the adaptive reference near 0.9.</p>
+          <p class="lead">Seeds 1000 to 1099. Random scores under 0.2, the hand-tuned reference near 0.9, and a trained PPO agent beats it on every task.</p>
         </div>
         <div class="board-wrap">
           <table class="board">
             <thead>
-              <tr><th scope="col">Task</th><th scope="col" class="num">Random</th><th scope="col" class="num">Fixed timer</th><th scope="col" class="num">Adaptive</th></tr>
+              <tr><th scope="col">Task</th><th scope="col" class="num">Random</th><th scope="col" class="num">Fixed timer</th><th scope="col" class="num">Adaptive</th><th scope="col" class="num">Trained (PPO)</th></tr>
             </thead>
             <tbody>
-              <tr><th scope="row">Steady flow</th><td class="num">0.170</td><td class="num">0.808</td><td class="num">0.896</td></tr>
-              <tr><th scope="row">Emergency response</th><td class="num">0.163</td><td class="num">0.800</td><td class="num">0.888</td></tr>
-              <tr><th scope="row">Rush hour</th><td class="num">0.132</td><td class="num">0.740</td><td class="num">0.893</td></tr>
+              <tr><th scope="row">Steady flow</th><td class="num">0.170</td><td class="num">0.808</td><td class="num">0.896</td><td class="num">0.906</td></tr>
+              <tr><th scope="row">Emergency response</th><td class="num">0.163</td><td class="num">0.800</td><td class="num">0.888</td><td class="num">0.906</td></tr>
+              <tr><th scope="row">Rush hour</th><td class="num">0.132</td><td class="num">0.740</td><td class="num">0.893</td><td class="num">0.908</td></tr>
+              <tr><th scope="row">Incident</th><td class="num">0.140</td><td class="num">0.502</td><td class="num">0.864</td><td class="num">0.915</td></tr>
             </tbody>
           </table>
         </div>

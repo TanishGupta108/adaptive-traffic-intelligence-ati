@@ -4,7 +4,8 @@ One intersection, four approaches (N, S, E, W), two signal phases:
 phase 0 = north-south green, phase 1 = east-west green.
 
 Each step the agent chooses which phase should be green:
-- Same phase as now: each green lane discharges up to SATURATION_FLOW cars.
+- Same phase as now: each green lane discharges up to its capacity (2 cars,
+  or fewer during a scenario's incident).
 - Other phase: this step is an all-red transition and nothing moves.
 Then new cars arrive, queues are capped at the scenario's queue_cap (extra
 cars are turned away), and an emergency vehicle may appear.
@@ -14,14 +15,13 @@ Reward per step (never positive):
     - EMERGENCY_PENALTY if an emergency vehicle had to wait this step
     - OVERFLOW_PENALTY for each car turned away
 """
+
 import random
-from typing import Dict, List, Optional
 
 from ati.scenarios import DEFAULT_TASK, Scenario, get_scenario
 
 LANES = ("N", "S", "E", "W")
 PHASE_LANES = {0: (0, 1), 1: (2, 3)}
-SATURATION_FLOW = 2
 MAX_ARRIVALS = 4
 EMERGENCY_PENALTY = 20.0
 OVERFLOW_PENALTY = 5.0
@@ -37,18 +37,18 @@ class EpisodeFinishedError(RuntimeError):
 
 
 class TrafficSim:
-    def __init__(self, task: str = DEFAULT_TASK, seed: Optional[int] = None):
+    def __init__(self, task: str = DEFAULT_TASK, seed: int | None = None):
         self.scenario: Scenario = get_scenario(task)
         self.reset(seed=seed)
 
-    def reset(self, task: Optional[str] = None, seed: Optional[int] = None) -> Dict:
+    def reset(self, task: str | None = None, seed: int | None = None) -> dict:
         if task is not None:
             self.scenario = get_scenario(task)
         self.seed = seed
         self.rng = random.Random(seed)
 
         sc = self.scenario
-        self.queues: List[int] = [self.rng.randint(0, sc.initial_queue_max) for _ in LANES]
+        self.queues: list[int] = [self.rng.randint(0, sc.initial_queue_max) for _ in LANES]
         self.signal = 0
         self.phase_time = 1
         self.red_time = [0, 0, 0, 0]
@@ -75,7 +75,7 @@ class TrafficSim:
         self.max_red_time = 0
         return self.observation()
 
-    def step(self, phase: int) -> Dict:
+    def step(self, phase: int) -> dict:
         if self.done:
             raise EpisodeFinishedError("Episode has finished; call reset() first.")
         if phase not in (0, 1):
@@ -92,8 +92,9 @@ class TrafficSim:
             self.phase_time = 0  # all-red transition
         else:
             self.phase_time += 1
+            capacity = sc.capacity(self.step_count)
             for i in PHASE_LANES[self.signal]:
-                moved = min(self.queues[i], SATURATION_FLOW)
+                moved = min(self.queues[i], capacity[i])
                 self.queues[i] -= moved
                 passed += moved
 
@@ -147,7 +148,7 @@ class TrafficSim:
         self.done = self.step_count >= sc.max_steps
         return self.observation()
 
-    def observation(self) -> Dict:
+    def observation(self) -> dict:
         return {
             "task": self.scenario.name,
             "queues": list(self.queues),
@@ -159,6 +160,7 @@ class TrafficSim:
             "step": self.step_count,
             "max_steps": self.scenario.max_steps,
             "queue_cap": self.scenario.queue_cap,
+            "capacity": list(self.scenario.capacity(self.step_count + 1)),
             "passed": self.last_passed,
             "arrived": self.last_arrived,
             "overflow": self.last_overflow,
@@ -166,7 +168,7 @@ class TrafficSim:
             "emergency_cleared": self.last_emergency_cleared,
         }
 
-    def stats(self) -> Dict:
+    def stats(self) -> dict:
         return {
             "task": self.scenario.name,
             "seed": self.seed,

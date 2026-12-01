@@ -19,8 +19,10 @@ def test_same_seed_same_episode(task):
 
 
 def test_different_seeds_differ():
-    assert TrafficSim("rush_hour", 1).observation()["queues"] != TrafficSim("rush_hour", 2).observation()["queues"] or \
-        play(TrafficSim("rush_hour", 1), [0] * 10).stats() != play(TrafficSim("rush_hour", 2), [0] * 10).stats()
+    assert (
+        TrafficSim("rush_hour", 1).observation()["queues"] != TrafficSim("rush_hour", 2).observation()["queues"]
+        or play(TrafficSim("rush_hour", 1), [0] * 10).stats() != play(TrafficSim("rush_hour", 2), [0] * 10).stats()
+    )
 
 
 def test_episode_length_and_done():
@@ -105,3 +107,14 @@ def test_reward_is_never_positive():
 def test_unknown_task():
     with pytest.raises(ValueError):
         TrafficSim("nope")
+
+
+def test_incident_cuts_capacity():
+    sim = TrafficSim("incident", 0)
+    assert sim.observation()["capacity"] == [2, 2, 2, 2]
+    while sim.step_count < 14:
+        sim.step(0)
+    assert sim.observation()["capacity"] == [1, 1, 2, 2]  # capacity for the next step (15)
+    sim.queues = [9, 9, 0, 0]
+    obs = sim.step(0)
+    assert obs["passed"] == 2  # one car per north-south lane during the incident

@@ -6,6 +6,7 @@
 Seeds start at 1000 so the benchmark doesn't reuse the grader's calibration
 seeds (0-199). Output is a Markdown table you can paste into the README.
 """
+
 import argparse
 import statistics
 
@@ -13,6 +14,7 @@ from ati.grading import grade
 from ati.policies import adaptive, fixed_timer, make_random
 from ati.scenarios import SCENARIOS
 from ati.sim import TrafficSim
+from ati.trained import trained
 
 FIRST_SEED = 1000
 
@@ -28,7 +30,10 @@ def evaluate(task, policy_factory, episodes):
         s = sim.stats()
         s["score"] = grade(task, sim.total_reward)
         rows.append(s)
-    mean = lambda key: statistics.mean(r[key] for r in rows)
+
+    def mean(key):
+        return statistics.mean(r[key] for r in rows)
+
     seen = sum(r["emergencies_seen"] for r in rows)
     return {
         "score": mean("score"),
@@ -50,6 +55,7 @@ def main():
         "random": make_random,
         "fixed_timer": lambda seed: fixed_timer,
         "adaptive": lambda seed: adaptive,
+        "trained": lambda seed: trained,
     }
     if args.llm:
         from inference import LLMPolicy, build_policy

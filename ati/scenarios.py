@@ -1,9 +1,13 @@
 """Scenario definitions. Each scenario is one task with its own traffic pattern."""
-from dataclasses import dataclass
-from typing import Dict, List, Tuple
 
-Rates = Tuple[float, float, float, float]  # mean arrivals per step for lanes N, S, E, W
-Segment = Tuple[int, int, Rates]           # (first_step, last_step, rates)
+from dataclasses import dataclass
+
+Rates = tuple[float, float, float, float]  # mean arrivals per step for lanes N, S, E, W
+Segment = tuple[int, int, Rates]  # (first_step, last_step, rates)
+Capacity = tuple[int, int, int, int]  # cars a green lane can discharge per step, N, S, E, W
+CapacitySegment = tuple[int, int, Capacity]
+
+DEFAULT_CAPACITY: Capacity = (2, 2, 2, 2)
 
 
 @dataclass(frozen=True)
@@ -13,11 +17,12 @@ class Scenario:
     difficulty: str
     description: str
     base_rates: Rates
-    segments: Tuple[Segment, ...] = ()
+    segments: tuple[Segment, ...] = ()
     emergency_prob: float = 0.0
     max_steps: int = 60
     queue_cap: int = 25
     initial_queue_max: int = 5
+    capacity_segments: tuple[CapacitySegment, ...] = ()
 
     def rates(self, step: int) -> Rates:
         """Mean arrivals per lane for the given (1-based) step."""
@@ -26,7 +31,14 @@ class Scenario:
                 return rates
         return self.base_rates
 
-    def to_dict(self) -> Dict:
+    def capacity(self, step: int) -> Capacity:
+        """Cars each green lane can discharge on the given (1-based) step."""
+        for first, last, capacity in self.capacity_segments:
+            if first <= step <= last:
+                return capacity
+        return DEFAULT_CAPACITY
+
+    def to_dict(self) -> dict:
         return {
             "name": self.name,
             "title": self.title,
@@ -38,7 +50,7 @@ class Scenario:
         }
 
 
-SCENARIOS: Dict[str, Scenario] = {
+SCENARIOS: dict[str, Scenario] = {
     s.name: s
     for s in [
         Scenario(
@@ -72,10 +84,24 @@ SCENARIOS: Dict[str, Scenario] = {
             ),
             emergency_prob=0.05,
         ),
+        Scenario(
+            name="incident",
+            title="Incident",
+            difficulty="expert",
+            description=(
+                "A crash narrows the north-south road to one car per lane per step (steps 15-45) "
+                "while north-south demand peaks, with emergencies throughout. Most of the traffic "
+                "needs most of the green, so an even split fails."
+            ),
+            base_rates=(0.8, 0.8, 0.3, 0.3),
+            segments=((20, 45, (1.0, 1.0, 0.3, 0.3)),),
+            capacity_segments=((15, 45, (1, 1, 2, 2)),),
+            emergency_prob=0.05,
+        ),
     ]
 }
 
-TASK_NAMES: List[str] = list(SCENARIOS)
+TASK_NAMES: list[str] = list(SCENARIOS)
 DEFAULT_TASK = "steady_flow"
 
 

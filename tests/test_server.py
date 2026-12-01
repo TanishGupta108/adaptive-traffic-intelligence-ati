@@ -75,6 +75,7 @@ def test_websocket_sessions_are_isolated(client):
 
 def test_front_page_assets_exist(client):
     import re
+
     html = client.get("/").text
     for src in re.findall(r'src="(/static/[^"]+)"', html):
         assert client.get(src).status_code == 200, src
@@ -85,16 +86,37 @@ def test_dashboard_and_api(client):
     assert front.status_code == 200 and "Run the lights." in front.text
     dashboard = client.get("/play")
     assert dashboard.status_code == 200 and 'id="junction"' in dashboard.text
-    for asset in ("styles.css", "app.js", "tokens.css", "base.css",
-                  "site/site.css", "site/site.js", "site/tokens.css", "site/base.css"):
+    for asset in (
+        "styles.css",
+        "app.js",
+        "tokens.css",
+        "base.css",
+        "site/site.css",
+        "site/site.js",
+        "site/tokens.css",
+        "site/base.css",
+    ):
         assert client.get(f"/static/{asset}").status_code == 200
 
     info = client.get("/api/tasks").json()
-    assert [t["name"] for t in info["tasks"]] == ["steady_flow", "emergency_response", "rush_hour"]
-    assert {p["name"] for p in info["policies"]} == {"random", "fixed_timer", "adaptive"}
+    assert [t["name"] for t in info["tasks"]] == ["steady_flow", "emergency_response", "rush_hour", "incident"]
+    assert {p["name"] for p in info["policies"]} == {"random", "fixed_timer", "adaptive", "trained"}
 
-    obs = {"queues": [0, 0, 9, 9], "signal": 0, "phase_time": 3, "red_time": [0, 0, 4, 4], "emergency_lane": -1, "step": 5}
+    obs = {
+        "queues": [0, 0, 9, 9],
+        "signal": 0,
+        "phase_time": 3,
+        "red_time": [0, 0, 4, 4],
+        "emergency_lane": -1,
+        "step": 5,
+        "task": "steady_flow",
+        "emergency_wait": 0,
+        "max_steps": 60,
+        "queue_cap": 25,
+        "capacity": [2, 2, 2, 2],
+    }
     assert client.post("/api/policy", json={"policy": "adaptive", "observation": obs}).json() == {"phase": 1}
+    assert client.post("/api/policy", json={"policy": "trained", "observation": obs}).json()["phase"] in (0, 1)
     assert client.post("/api/policy", json={"policy": "nope", "observation": obs}).status_code == 404
 
     score = client.post("/api/grade", json={"task": "rush_hour", "total_reward": -800, "steps": 60}).json()["score"]

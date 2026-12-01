@@ -41,6 +41,32 @@ document.querySelectorAll("[data-switch]").forEach((root) => {
   select(tabs.find((t) => t.getAttribute("aria-selected") === "true") || tabs[0], false);
 });
 
+// A loop that can pause: the recording plays only while visible, never under
+// reduced motion, pauses on hover and focus, and has a Pause/Play button
+document.querySelectorAll("[data-loop]").forEach((el) => {
+  const video = el.querySelector("video");
+  const btn = el.querySelector("[data-loop-toggle]");
+  if (!video || !btn) return;
+  const s = { seen: false, hover: false, focus: false, held: matchMedia("(prefers-reduced-motion: reduce)").matches };
+  const sync = () => {
+    const shown = video.offsetParent !== null; // hidden on phones
+    const run = shown && s.seen && !s.hover && !s.focus && !s.held;
+    if (run) video.play().catch(() => {});
+    else video.pause();
+    btn.textContent = s.held ? "Play" : "Pause";
+  };
+  btn.addEventListener("click", () => {
+    s.held = !s.held;
+    sync();
+  });
+  el.addEventListener("pointerenter", () => { s.hover = true; sync(); });
+  el.addEventListener("pointerleave", () => { s.hover = false; sync(); });
+  // focus on the toggle itself must not pause, or "Play" could never take effect
+  el.addEventListener("focusin", (e) => { s.focus = e.target !== btn; sync(); });
+  el.addEventListener("focusout", () => { s.focus = false; sync(); });
+  new IntersectionObserver(([e]) => { s.seen = e.isIntersecting; sync(); }).observe(el);
+});
+
 // Pinned: the held visual follows whichever panel is in the middle of the screen
 (() => {
   const panels = Array.from(document.querySelectorAll(".panel[data-show]"));

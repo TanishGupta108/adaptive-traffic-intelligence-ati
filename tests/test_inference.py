@@ -14,7 +14,7 @@ def test_output_format_without_llm(capsys, monkeypatch):
     out = capsys.readouterr().out.splitlines()
     assert all(LINE.match(line) for line in out)
     ends = [line for line in out if line.startswith("[END]")]
-    assert len(ends) == 3
+    assert len(ends) == 4
     for line in ends:
         score = float(re.search(r"score=([0-9.]+)", line).group(1))
         assert 0 < score < 1

@@ -10,11 +10,11 @@ Environment variables:
     MODEL_NAME     model name (default gpt-4o-mini)
     LLM_TIMEOUT    seconds per LLM call (default 10)
 """
+
 import argparse
 import os
 import re
 import sys
-from typing import Dict, Optional
 
 from ati.grading import grade, score_per_step
 from ati.policies import adaptive
@@ -24,7 +24,7 @@ from ati.sim import EMERGENCY_PENALTY, OVERFLOW_PENALTY, TrafficSim
 try:
     from openai import OpenAI
 except ImportError:  # the LLM is optional
-    OpenAI = None
+    OpenAI = None  # type: ignore[assignment,misc]
 
 LANE_NAMES = ("north", "south", "east", "west")
 
@@ -46,10 +46,10 @@ class LLMPolicy:
         self.fallbacks = 0
 
     @staticmethod
-    def describe(obs: Dict) -> str:
+    def describe(obs: dict) -> str:
         lanes = ", ".join(
             f"{name} {q} cars (waiting {r} steps)"
-            for name, q, r in zip(LANE_NAMES, obs["queues"], obs["red_time"])
+            for name, q, r in zip(LANE_NAMES, obs["queues"], obs["red_time"], strict=True)
         )
         green = "north-south" if obs["signal"] == 0 else "east-west"
         phase = "all-red transition" if obs["phase_time"] == 0 else f"green for {obs['phase_time']} steps"
@@ -65,7 +65,7 @@ class LLMPolicy:
             f"Queues (max {obs['queue_cap']} per lane): {lanes}. There is {emergency}."
         )
 
-    def __call__(self, obs: Dict) -> int:
+    def __call__(self, obs: dict) -> int:
         self.calls += 1
         try:
             response = self.client.chat.completions.create(
@@ -84,7 +84,8 @@ class LLMPolicy:
                 return int(match.group())
             print(f"LLM reply {text!r} has no 0 or 1; using the adaptive policy", file=sys.stderr, flush=True)
         except Exception as exc:
-            print(f"LLM call failed ({type(exc).__name__}: {exc}); using the adaptive policy", file=sys.stderr, flush=True)
+            reason = f"{type(exc).__name__}: {exc}"
+            print(f"LLM call failed ({reason}); using the adaptive policy", file=sys.stderr, flush=True)
         self.fallbacks += 1
         return adaptive(obs)
 
@@ -101,7 +102,7 @@ def build_policy() -> tuple:
     return LLMPolicy(client, model, timeout), f"llm:{model}"
 
 
-def run_task(task: str, policy, seed: Optional[int] = None) -> float:
+def run_task(task: str, policy, seed: int | None = None) -> float:
     sim = TrafficSim(task, seed)
     obs = sim.observation()
     print(f"[START] task={task}", flush=True)

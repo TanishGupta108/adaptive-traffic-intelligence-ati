@@ -5,9 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Adaptive Traffic Intelligence: signal control dashboard</title>
   <meta name="description" content="Run the ATI traffic-signal environment live: pick a scenario, control the lights or let a policy drive, and see the score.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/static/fonts/chivo-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
@@ -39,6 +38,7 @@
           <button type="button" class="cell" role="radio" aria-checked="true" data-task="steady_flow">Steady flow <span class="cell__meta">easy</span></button>
           <button type="button" class="cell" role="radio" aria-checked="false" data-task="emergency_response">Emergency response <span class="cell__meta">medium</span></button>
           <button type="button" class="cell" role="radio" aria-checked="false" data-task="rush_hour">Rush hour <span class="cell__meta">hard</span></button>
+          <button type="button" class="cell" role="radio" aria-checked="false" data-task="incident">Incident <span class="cell__meta">expert</span></button>
         </div>
         <p class="help" id="task-desc">Moderate, constant traffic with slightly more north-south demand. No emergencies.</p>
       </fieldset>
@@ -72,6 +72,7 @@
             <button type="button" class="cell" role="radio" aria-checked="false" data-policy="random">Random</button>
             <button type="button" class="cell" role="radio" aria-checked="false" data-policy="fixed_timer">Fixed timer</button>
             <button type="button" class="cell" role="radio" aria-checked="true" data-policy="adaptive">Adaptive</button>
+            <button type="button" class="cell" role="radio" aria-checked="false" data-policy="trained">Trained (PPO)</button>
           </div>
           <p class="help" id="policy-desc">Reference policy: serve emergencies first, then the busier direction, without starving anyone.</p>
         </fieldset>

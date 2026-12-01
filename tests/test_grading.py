@@ -5,7 +5,7 @@ import pytest
 from ati.grading import ANCHORS, EPS, grade, measure, score_per_step
 from ati.policies import adaptive, fixed_timer, make_random
 from ati.scenarios import TASK_NAMES
-from tasks import emergency_response, graders, rush_hour, steady_flow
+from tasks import emergency_response, graders, incident, rush_hour, steady_flow
 
 HELD_OUT = range(500, 540)
 
@@ -44,6 +44,7 @@ def test_graders_and_task_modules_agree():
         (steady_flow, graders.grade_steady_flow),
         (emergency_response, graders.grade_emergency_response),
         (rush_hour, graders.grade_rush_hour),
+        (incident, graders.grade_incident),
     ]:
         total = module.run_task(seed=3)
         assert grader(total) == graders.grade(total, task=module.TASK)
@@ -54,3 +55,10 @@ def test_run_task_is_reproducible():
     assert rush_hour.run_task(seed=9) == rush_hour.run_task(seed=9)
     scores = [graders.grade_rush_hour(rush_hour.run_task(seed=s)) for s in range(10)]
     assert statistics.mean(scores) > 0.8
+
+
+def test_trained_policy_beats_the_reference_on_held_out_seeds():
+    from ati.trained import trained
+
+    for task in ("rush_hour", "incident"):
+        assert measure(task, lambda s: trained, HELD_OUT) > measure(task, lambda s: adaptive, HELD_OUT)

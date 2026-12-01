@@ -11,7 +11,6 @@
 
 Each client gets its own environment on the server.
 """
-from typing import Dict
 
 from openenv.core import EnvClient
 from openenv.core.client_types import StepResult
@@ -20,10 +19,10 @@ from ati.models import TrafficAction, TrafficObservation, TrafficState
 
 
 class ATIEnv(EnvClient[TrafficAction, TrafficObservation, TrafficState]):
-    def _step_payload(self, action: TrafficAction) -> Dict:
+    def _step_payload(self, action: TrafficAction) -> dict:
         return {"phase": action.phase}
 
-    def _parse_result(self, payload: Dict) -> StepResult[TrafficObservation]:
+    def _parse_result(self, payload: dict) -> StepResult[TrafficObservation]:
         observation = TrafficObservation(
             **payload.get("observation", {}),
             reward=payload.get("reward"),
@@ -31,5 +30,5 @@ class ATIEnv(EnvClient[TrafficAction, TrafficObservation, TrafficState]):
         )
         return StepResult(observation=observation, reward=payload.get("reward"), done=payload.get("done", False))
 
-    def _parse_state(self, payload: Dict) -> TrafficState:
+    def _parse_state(self, payload: dict) -> TrafficState:
         return TrafficState(**payload)

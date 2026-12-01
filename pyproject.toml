@@ -4,11 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "adaptive-traffic-intelligence"
-version = "2.0.0"
+version = "2.1.0"
 description = "Traffic signal control environment for OpenEnv, with a live dashboard"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Tanish Gupta" }]
+license = "MIT"
+license-files = ["LICENSE"]
 
 dependencies = [
     "openenv-core>=0.3.0",
@@ -19,7 +21,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6", "mypy>=1.10", "playwright>=1.45"]
+train = ["gymnasium>=1.0", "stable-baselines3>=2.3", "numpy>=1.26"]
 
 [project.scripts]
 server = "server.app:main"
@@ -29,8 +32,26 @@ py-modules = ["app", "inference", "benchmark", "client"]
 packages = ["ati", "server", "tasks"]
 
 [tool.setuptools.package-data]
-server = ["static/*"]
+ati = ["data/*.json"]
+server = ["static/*", "static/site/*", "static/site/images/*", "static/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*" = ["E402"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+check_untyped_defs = true
+exclude = ['^\.venv/', '^build/']

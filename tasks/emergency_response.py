@@ -1,4 +1,5 @@
 """Medium task: emergency_response. See ati/scenarios.py for the traffic pattern."""
+
 from tasks.common import run_task as _run_task
 
 TASK = "emergency_response"
