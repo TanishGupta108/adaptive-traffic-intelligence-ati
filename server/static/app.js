@@ -436,7 +436,6 @@ function renderChart() {
     root.append(svg("rect", { class: "c-hit", x, y: 0, width: bw, height: H, "data-i": i }));
   });
 
-  root.dataset.max = String(max);
   const svgHeight = root.getBoundingClientRect().height || 200;
   for (const [id, v] of [["#chart-ymax", max], ["#chart-ymid", max / 2]]) {
     const label = $(id);
